@@ -1,15 +1,24 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUpRight, Check, ExternalLink, X } from 'lucide-react';
+import { ArrowUpRight, Check, ExternalLink, Pencil, X } from 'lucide-react';
 import { CourseItem, MODERATOR_TELEGRAM_URL } from '../data/courses';
 import { CourseIllustration } from './AtfalIllustrations';
 
 interface CourseModalProps {
   course: CourseItem | null;
   onClose: () => void;
+  moderatorTelegramUrl?: string;
+  isModerator?: boolean;
+  onEditCourse?: (course: CourseItem) => void;
 }
 
-export const CourseModal: React.FC<CourseModalProps> = ({ course, onClose }) => {
+export const CourseModal: React.FC<CourseModalProps> = ({
+  course,
+  onClose,
+  moderatorTelegramUrl = MODERATOR_TELEGRAM_URL,
+  isModerator = false,
+  onEditCourse,
+}) => {
   useEffect(() => {
     if (!course) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -75,13 +84,45 @@ export const CourseModal: React.FC<CourseModalProps> = ({ course, onClose }) => 
 
             {/* Body */}
             <div className="p-5 sm:p-6 space-y-4">
+              {(course.statusBadge || course.seatsLeft || (course.status && course.status !== 'open')) && (
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  {course.status && course.status !== 'open' && (
+                    <span
+                      className={`px-2.5 py-1 rounded-lg border ${
+                        course.status === 'closed'
+                          ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/60'
+                          : course.status === 'waitlist'
+                            ? 'bg-[#E9F6FE] text-[#1D5475] border-[#BBDDF2] dark:bg-[#162C3B] dark:text-[#98D5FA] dark:border-[#2C546E]'
+                            : 'bg-[#FEF8D8] text-[#785E0B] border-[#E7CE55] dark:bg-[#332B14] dark:text-[#F6E185] dark:border-[#63521E]'
+                      }`}
+                    >
+                      {course.status === 'closed'
+                        ? 'Набор закрыт'
+                        : course.status === 'waitlist'
+                          ? 'Лист ожидания'
+                          : 'Мало мест'}
+                    </span>
+                  )}
+                  {course.statusBadge && (
+                    <span className="px-2.5 py-1 rounded-lg bg-[#EEF7E3] dark:bg-[#1D3122] text-[#3A6612] dark:text-[#9CE05A]">
+                      {course.statusBadge}
+                    </span>
+                  )}
+                  {course.seatsLeft && (
+                    <span className="px-2.5 py-1 rounded-lg bg-[#FEF8D8] dark:bg-[#2B2616] text-[#6B5A12] dark:text-[#F5DE78]">
+                      Свободно: {course.seatsLeft}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <p className="text-sm leading-relaxed text-[#3E5047] dark:text-[#C0D1C6]">
                 {course.shortDescription}
               </p>
 
               <div>
                 <h3 className="font-display font-bold text-sm text-[#1B2A22] dark:text-[#F1F7F3] mb-2">
-                  Что входит в программу
+                  {course.highlightsTitle ?? 'Что входит в программу'}
                 </h3>
                 <ul className="space-y-1.5">
                   {course.highlights.map((point, idx) => (
@@ -103,7 +144,11 @@ export const CourseModal: React.FC<CourseModalProps> = ({ course, onClose }) => 
 
               <div className="grid sm:grid-cols-2 gap-3 pt-3 border-t border-[#EBF2F5] dark:border-[#24382D]">
                 <div className="rounded-xl bg-[#FAFDFC] dark:bg-[#101B15] border border-[#E6EFF3] dark:border-[#24382D] p-3.5">
-                  <div className="text-[11px] font-semibold text-[#5A6E63] dark:text-[#8CA396]">Преподаватель</div>
+                  <div className="text-[11px] font-semibold text-[#5A6E63] dark:text-[#8CA396]">
+                    {course.teacher.includes('·') || course.teacher.startsWith('Устазы')
+                      ? 'Преподаватели'
+                      : 'Преподаватель'}
+                  </div>
                   <div className="mt-0.5 font-bold text-xs sm:text-sm text-[#1B2A22] dark:text-[#F1F7F3]">{course.teacher}</div>
                   <p className="mt-1 text-xs leading-snug text-[#4B5E54] dark:text-[#ADC1B4]">{course.teacherBio}</p>
                 </div>
@@ -133,18 +178,34 @@ export const CourseModal: React.FC<CourseModalProps> = ({ course, onClose }) => 
 
               {/* Actions */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1">
-                <a
-                  href={course.telegramPostUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-[#4B5E54] dark:text-[#B4C7BB] hover:text-[#1B2A22] dark:hover:text-white py-2 px-3 rounded-xl hover:bg-[#F1F9FE] dark:hover:bg-[#1E3128] transition-colors whitespace-nowrap"
-                >
-                  <span>Пост в канале @atfal_school01</span>
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={course.telegramPostUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-[#4B5E54] dark:text-[#B4C7BB] hover:text-[#1B2A22] dark:hover:text-white py-2 px-3 rounded-xl hover:bg-[#F1F9FE] dark:hover:bg-[#1E3128] transition-colors whitespace-nowrap"
+                  >
+                    <span>Пост в канале @atfal_school01</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </a>
+
+                  {isModerator && onEditCourse && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onEditCourse(course);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-[#477A18] dark:text-[#8FD14F] py-2 px-3 rounded-xl bg-[#EEF7E3] dark:bg-[#1D3122] hover:bg-[#E1F1CE] dark:hover:bg-[#26412C] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Редактировать</span>
+                    </button>
+                  )}
+                </div>
 
                 <motion.a
-                  href={MODERATOR_TELEGRAM_URL}
+                  href={moderatorTelegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   whileHover={{ scale: 1.02 }}
