@@ -1,0 +1,6 @@
+{
+  "name": "Atfal School — Дополнительные курсы",
+  "description": "Дополнительные онлайн-курсы школы Atfal School: таджвид, хифз, арабский язык, подготовка к школе, английский и искусственный интеллект для детей и сестёр.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

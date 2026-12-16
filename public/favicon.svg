@@ -1,0 +1,128 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="iconClip">
+      <rect width="512" height="512" rx="112" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#iconClip)">
+    <!-- Clean white background -->
+    <rect width="512" height="512" fill="#FFFFFF" />
+
+    <!-- Top-left sky-blue organic wave (from reference card) -->
+    <path
+      d="M-20 -20 L238 -20 C192 46, 120 52, 70 96 C26 134, 14 196, -20 228 Z"
+      fill="#CFEAFB"
+    />
+
+    <!-- Bottom-right sky-blue + warm yellow layered waves (from reference card) -->
+    <path
+      d="M532 316 C476 368, 416 408, 326 426 C264 438, 222 476, 196 532 L532 532 Z"
+      fill="#CFEAFB"
+    />
+    <path
+      d="M174 532 C224 472, 294 446, 368 462 C434 476, 484 466, 532 436 L532 532 Z"
+      fill="#FEF2A8"
+    />
+
+    <!-- Bottom-left sunny-yellow doodle loop -->
+    <path
+      d="M24 404 C50 438, 80 456, 104 444 C122 434, 118 412, 100 415 C84 418, 82 444, 108 462 C136 480, 174 454, 210 478"
+      stroke="#F7C927"
+      stroke-width="11"
+      stroke-linecap="round"
+      fill="none"
+    />
+
+    <!-- Top-right three sunny-yellow rays -->
+    <g stroke="#F7C927" stroke-width="17" stroke-linecap="round">
+      <line x1="364" y1="132" x2="350" y2="86" />
+      <line x1="400" y1="146" x2="428" y2="104" />
+      <line x1="422" y1="180" x2="466" y2="162" />
+    </g>
+
+    <!-- Centered Atfal Pencil-A + Yellow Paper Mark -->
+    <g transform="translate(80, 44) scale(5)">
+      <!-- Yellow paper sheet under the pencil-A -->
+      <polygon
+        points="4,77 48,77 61,62 17,62"
+        fill="#F8E558"
+        stroke="#242A20"
+        stroke-width="2.2"
+        stroke-linejoin="round"
+      />
+      <!-- Green drawn line on paper -->
+      <path
+        d="M15 71 C21 68, 25 73, 33 68"
+        stroke="#6CA82E"
+        stroke-width="2.3"
+        stroke-linecap="round"
+        fill="none"
+      />
+
+      <!-- Right leg and crossbar of A -->
+      <path
+        d="M46 25 L66 64 L54 64 L49 53 L39 53 L43 43 L45 43 L40 31 Z"
+        fill="#7EB83C"
+        stroke="#242A20"
+        stroke-width="2.2"
+        stroke-linejoin="round"
+      />
+
+      <!-- Pencil body forming left leg of A (rotated 21 deg) -->
+      <g transform="translate(39, 38) rotate(21)">
+        <!-- Orange eraser -->
+        <path
+          d="M-6.5 -24 C-6.5 -27.5, 6.5 -27.5, 6.5 -24 L6.5 -18 L-6.5 -18 Z"
+          fill="#F08C2B"
+          stroke="#242A20"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+        <!-- Yellow ferrule band -->
+        <rect
+          x="-6.5"
+          y="-18"
+          width="13"
+          height="5.5"
+          fill="#F8E558"
+          stroke="#242A20"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+        <!-- Green pencil shaft -->
+        <rect
+          x="-6.5"
+          y="-12.5"
+          width="13"
+          height="32"
+          fill="#7EB83C"
+          stroke="#242A20"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+        <!-- Wooden tip -->
+        <polygon
+          points="-6.5,19.5 6.5,19.5 0,30.5"
+          fill="#EED492"
+          stroke="#242A20"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+        <!-- Graphite tip -->
+        <polygon points="-2.3,26.5 2.3,26.5 0,30.5" fill="#242A20" />
+      </g>
+    </g>
+  </g>
+
+  <!-- Subtle light-blue border so the squircle stays crisp on light tabs -->
+  <rect
+    x="4"
+    y="4"
+    width="504"
+    height="504"
+    rx="108"
+    stroke="#DCEBF5"
+    stroke-width="8"
+  />
+</svg>
