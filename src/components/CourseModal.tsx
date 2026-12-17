@@ -127,7 +127,7 @@ export const CourseModal: React.FC<CourseModalProps> = ({
                 <ul className="space-y-1.5">
                   {course.highlights.map((point, idx) => (
                     <motion.li
-                      key={point}
+                      key={`${idx}-${point}`}
                       initial={{ opacity: 0, x: -10 }}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ duration: 0.22, delay: 0.04 + idx * 0.03 }}
@@ -162,8 +162,8 @@ export const CourseModal: React.FC<CourseModalProps> = ({
                     <div className="text-[11px] text-[#477A18] dark:text-[#8FD14F] font-medium">{course.priceNote}</div>
                   )}
                   <div className="mt-1.5 space-y-0.5 text-xs text-[#4B5E54] dark:text-[#ADC1B4]">
-                    {course.schedule.map((line) => (
-                      <div key={line}>{line}</div>
+                    {course.schedule.map((line, idx) => (
+                      <div key={`${idx}-${line}`}>{line}</div>
                     ))}
                   </div>
                 </div>
@@ -171,8 +171,8 @@ export const CourseModal: React.FC<CourseModalProps> = ({
 
               <div className="rounded-xl bg-[#FEF9DB] dark:bg-[#2B2616] border border-[#F3E28A] dark:border-[#554B24] p-3.5 text-xs sm:text-[13px] text-[#3B3A24] dark:text-[#EAE0B5] space-y-1">
                 <div className="font-bold text-[#1B2A22] dark:text-[#FFF7D1]">Условия обучения</div>
-                {course.conditions.map((c) => (
-                  <div key={c}>• {c}</div>
+                {course.conditions.map((c, idx) => (
+                  <div key={`${idx}-${c}`}>• {c}</div>
                 ))}
               </div>
 
