@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AnimatePresence,
   MotionConfig,
@@ -46,6 +47,17 @@ import {
   DEFAULT_CMS_CONTENT,
   TeacherItem,
 } from './data/courses';
+import {
+  auth,
+  isAuthorizedModeratorUser,
+  isModeratorAuthFlowInProgress,
+  signOutModerator,
+} from './lib/firebase';
+import {
+  resetSiteConfigToDefaults,
+  saveSiteConfigToFirestore,
+  subscribeToSiteConfig,
+} from './lib/cmsFirebase';
 
 const ALL_CATEGORY_TABS: { id: CourseCategory; label: string }[] = [
   { id: 'all', label: 'Все курсы' },
@@ -78,10 +90,9 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
 
-  // Single moderator session strictly in React memory (never persisted to localStorage)
-  const [moderatorToken, setModeratorToken] = useState<string | null>(null);
-  const [moderatorConfigured, setModeratorConfigured] = useState<boolean>(true);
-  const [usingEnvPassword, setUsingEnvPassword] = useState<boolean>(false);
+  // Strict Firebase Moderator Auth state (any non-moderator user is immediately signed out)
+  const [moderatorUser, setModeratorUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [panelModalOpen, setPanelModalOpen] = useState(false);
   const [panelInitialTab, setPanelInitialTab] = useState<PanelTab>('overview');
@@ -96,7 +107,7 @@ export default function App() {
     }
   });
 
-  const isModerator = Boolean(moderatorToken);
+  const isModerator = authReady && Boolean(moderatorUser);
   const effectiveModerator = isModerator && !previewAsGuest;
 
   useEffect(() => {
@@ -108,68 +119,49 @@ export default function App() {
     }
   }, [isDark]);
 
-  const lastCmsRawRef = React.useRef<string>('');
-
   useEffect(() => {
     let active = true;
-    const loadCms = async () => {
-      try {
-        const cmsRes = await fetch('/api/cms', { cache: 'no-store' });
-        if (!active || !cmsRes.ok) return;
-        const rawText = await cmsRes.text();
-        if (rawText === lastCmsRawRef.current) return;
-        const cmsJson = JSON.parse(rawText) as CmsContent;
-        if (active && cmsJson && Array.isArray(cmsJson.courses)) {
-          lastCmsRawRef.current = rawText;
-          setCms(cmsJson);
-        }
-      } catch {
-        // Fallback smoothly to bundled DEFAULT_CMS_CONTENT
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      if (!active) return;
+      if (isModeratorAuthFlowInProgress()) {
+        return;
       }
-    };
+      if (!user) {
+        setModeratorUser(null);
+        setAuthReady(true);
+        return;
+      }
 
-    const loadStatus = async () => {
-      try {
-        const statusRes = await fetch('/api/moderator/status', { cache: 'no-store' });
-        if (active && statusRes.ok) {
-          const statusJson = (await statusRes.json()) as {
-            configured?: boolean;
-            usingEnvPassword?: boolean;
-          };
-          if (typeof statusJson.configured === 'boolean') {
-            setModeratorConfigured(statusJson.configured);
-          }
-          if (typeof statusJson.usingEnvPassword === 'boolean') {
-            setUsingEnvPassword(statusJson.usingEnvPassword);
+      void (async () => {
+        const allowed = await isAuthorizedModeratorUser(user);
+        if (!active) return;
+        if (allowed) {
+          setModeratorUser(user);
+        } else {
+          setModeratorUser(null);
+          setPanelModalOpen(false);
+          try {
+            await signOutModerator();
+          } catch {
+            // ignore cleanup signOut errors
           }
         }
-      } catch {
-        // Ignore transient status fetch issues
-      }
-    };
-
-    void loadCms();
-    void loadStatus();
-
-    const pollInterval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadCms();
-      }
-    }, 10000);
-
-    const onVisibleOrFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void loadCms();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibleOrFocus);
-    window.addEventListener('focus', onVisibleOrFocus);
+        setAuthReady(true);
+      })();
+    });
 
     return () => {
       active = false;
-      window.clearInterval(pollInterval);
-      document.removeEventListener('visibilitychange', onVisibleOrFocus);
-      window.removeEventListener('focus', onVisibleOrFocus);
+      unsubscribeAuth();
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsubscribeSiteConfig = subscribeToSiteConfig((nextCms) => {
+      setCms(nextCms);
+    });
+    return () => {
+      unsubscribeSiteConfig();
     };
   }, []);
 
@@ -318,49 +310,31 @@ export default function App() {
     }
   };
 
-  const handleAuthenticated = (token: string, envPasswordUsed: boolean) => {
-    setModeratorToken(token);
-    setModeratorConfigured(true);
-    setUsingEnvPassword(envPasswordUsed);
+  const handleAuthenticated = (user: User) => {
+    setModeratorUser(user);
+    setAuthReady(true);
     setPreviewAsGuest(false);
     openModeratorPanel('overview', null);
   };
 
   const handleLogout = useCallback(() => {
-    setModeratorToken(null);
+    setModeratorUser(null);
     setPreviewAsGuest(false);
     setPanelModalOpen(false);
+    void signOutModerator();
   }, []);
 
   const handleSaveCms = useCallback(
     async (nextCms: CmsContent) => {
-      if (!moderatorToken) {
+      if (!moderatorUser) {
         setAuthModalOpen(true);
         throw new Error('Требуется вход модератора.');
       }
 
-      const res = await fetch('/api/cms', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${moderatorToken}`,
-        },
-        body: JSON.stringify(nextCms),
-      });
-
-      const data = (await res.json()) as Partial<CmsContent> & { error?: string };
-      if (res.status === 401) {
-        setModeratorToken(null);
-        setPanelModalOpen(false);
-        setAuthModalOpen(true);
-        throw new Error('Сессия модератора истекла — войдите снова.');
-      }
-      if (!res.ok || !Array.isArray(data.courses)) {
-        throw new Error(data.error || 'Не удалось сохранить изменения.');
-      }
-      setCms(data as CmsContent);
+      const saved = await saveSiteConfigToFirestore(nextCms, cms);
+      setCms(saved);
     },
-    [moderatorToken],
+    [moderatorUser, cms],
   );
 
   const handleQuickToggleCourseHidden = useCallback(
@@ -374,29 +348,14 @@ export default function App() {
   );
 
   const handleResetCms = useCallback(async () => {
-    if (!moderatorToken) {
+    if (!moderatorUser) {
       setAuthModalOpen(true);
       throw new Error('Требуется вход модератора.');
     }
 
-    const res = await fetch('/api/cms/reset', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${moderatorToken}`,
-      },
-    });
-    const data = (await res.json()) as Partial<CmsContent> & { error?: string };
-    if (res.status === 401) {
-      setModeratorToken(null);
-      setPanelModalOpen(false);
-      setAuthModalOpen(true);
-      throw new Error('Сессия модератора истекла — войдите снова.');
-    }
-    if (!res.ok || !Array.isArray(data.courses)) {
-      throw new Error(data.error || 'Не удалось сбросить данные.');
-    }
-    setCms(data as CmsContent);
-  }, [moderatorToken]);
+    const resetContent = await resetSiteConfigToDefaults(cms);
+    setCms(resetContent);
+  }, [moderatorUser, cms]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1476,16 +1435,15 @@ export default function App() {
           onEditCourse={(item) => openModeratorPanel('courses', item.id)}
         />
 
-        {/* Single Moderator Password Modal */}
+        {/* Moderator Password Auth Modal */}
         <ModeratorAuthModal
           open={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
-          configured={moderatorConfigured}
           onAuthenticated={handleAuthenticated}
         />
 
         {/* Moderator Studio Panel */}
-        {moderatorToken && (
+        {isModerator && moderatorUser && (
           <ModeratorPanelModal
             open={panelModalOpen}
             onClose={() => setPanelModalOpen(false)}
@@ -1493,9 +1451,6 @@ export default function App() {
             onSaveCms={handleSaveCms}
             onResetCms={handleResetCms}
             onCmsReplaced={(nextCms) => setCms(nextCms)}
-            token={moderatorToken}
-            usingEnvPassword={usingEnvPassword}
-            onTokenRotated={(fresh) => setModeratorToken(fresh)}
             onLogout={handleLogout}
             initialTab={panelInitialTab}
             initialEditCourseId={panelEditCourseId}

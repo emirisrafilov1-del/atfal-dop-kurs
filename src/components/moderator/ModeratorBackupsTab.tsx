@@ -9,17 +9,14 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
-  ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type { AuditLogEntry, CmsContent, CmsSnapshotMeta } from '../../types/cms';
-import { generateStrongPassword } from '../ModeratorAuthModal';
+import { changeModeratorPassword, generateStrongPassword } from '../../lib/firebase';
 
 interface ModeratorBackupsTabProps {
   cms: CmsContent;
-  token: string;
-  usingEnvPassword: boolean;
   snapshots: CmsSnapshotMeta[];
   auditLog: AuditLogEntry[];
   saving: boolean;
@@ -28,7 +25,6 @@ interface ModeratorBackupsTabProps {
   onDeleteSnapshot: (id: string) => Promise<void>;
   onImportJson: (parsed: unknown) => Promise<void>;
   onResetCms: () => Promise<void>;
-  onTokenRotated: (freshToken: string) => void;
   onNotice: (type: 'ok' | 'err', text: string) => void;
 }
 
@@ -61,8 +57,6 @@ function formatDateRu(iso: string): string {
 
 export const ModeratorBackupsTab: React.FC<ModeratorBackupsTabProps> = ({
   cms,
-  token,
-  usingEnvPassword,
   snapshots,
   auditLog,
   saving,
@@ -71,14 +65,11 @@ export const ModeratorBackupsTab: React.FC<ModeratorBackupsTabProps> = ({
   onDeleteSnapshot,
   onImportJson,
   onResetCms,
-  onTokenRotated,
   onNotice,
 }) => {
   const [snapLabel, setSnapLabel] = useState('');
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [currentPw, setCurrentPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwCopied, setPwCopied] = useState(false);
   const [busyLocal, setBusyLocal] = useState(false);
@@ -117,52 +108,17 @@ export const ModeratorBackupsTab: React.FC<ModeratorBackupsTabProps> = ({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPw || !newPw) {
-      onNotice('err', 'Введите текущий и новый пароль.');
+    if (!newPw.trim()) {
+      onNotice('err', 'Введите или сгенерируйте новый пароль.');
       return;
     }
     setBusyLocal(true);
     try {
-      const res = await fetch('/api/moderator/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ currentPassword: currentPw, newPassword: newPw }),
-      });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        onNotice('err', data.error || 'Не удалось сменить пароль.');
-        return;
-      }
-      setCurrentPw('');
+      await changeModeratorPassword(newPw);
       setNewPw('');
-      onNotice('ok', 'Пароль модератора успешно обновлён!');
-    } catch {
-      onNotice('err', 'Ошибка сети при смене пароля.');
-    } finally {
-      setBusyLocal(false);
-    }
-  };
-
-  const handleRevokeAll = async () => {
-    setBusyLocal(true);
-    try {
-      const res = await fetch('/api/moderator/revoke-all', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        onNotice('err', data.error || 'Не удалось завершить другие сеансы.');
-        return;
-      }
-      onTokenRotated(data.token);
-      setConfirmRevoke(false);
-      onNotice('ok', 'Все остальные устройства и вкладки модератора разлогинены.');
-    } catch {
-      onNotice('err', 'Ошибка сети при сбросе сеансов.');
+      onNotice('ok', 'Пароль модератора успешно обновлён! Обязательно сохраните его.');
+    } catch (err) {
+      onNotice('err', err instanceof Error ? err.message : 'Не удалось обновить пароль.');
     } finally {
       setBusyLocal(false);
     }
@@ -318,117 +274,83 @@ export const ModeratorBackupsTab: React.FC<ModeratorBackupsTabProps> = ({
         </div>
       </div>
 
-      {/* Password Management */}
+      {/* Password Rotation in Firebase */}
       <div className="rounded-xl border border-[#DCE7EC] dark:border-[#263B30] p-4 bg-[#FAFDFC] dark:bg-[#111C16] space-y-3">
         <div className="flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-[#477A18] dark:text-[#8FD14F]" />
           <h3 className="font-display font-extrabold text-sm text-[#1B2A22] dark:text-[#F1F7F3]">
-            Смена пароля и защита доступа
+            Смена пароля модератора
           </h3>
         </div>
 
-        {usingEnvPassword ? (
-          <p className="text-xs text-[#4B5E54] dark:text-[#AFC2B6]">
-            Пароль задан через секрет окружения <code className="font-mono">MODERATOR_PASSWORD</code>. Изменить его можно в настройках секретов проекта.
-          </p>
-        ) : (
-          <form onSubmit={handleChangePassword} className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Текущий пароль</label>
-              <input
-                type="password"
-                value={currentPw}
-                onChange={(e) => setCurrentPw(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Новый тяжёлый пароль</label>
-              <input
-                type="text"
-                value={newPw}
-                onChange={(e) => setNewPw(e.target.value)}
-                className={`${inputClass} font-mono`}
-              />
-              {newPw && (
-                <div className="mt-1.5 space-y-1">
-                  <div className="h-1.5 rounded-full bg-[#E5EEF2] dark:bg-[#1F3127] overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${pwStrength.color}`}
-                      style={{ width: `${pwStrength.pct}%` }}
-                    />
-                  </div>
-                  <div className="text-[11px] text-[#4B5E54] dark:text-[#9DB2A5]">
-                    Сложность: {pwStrength.label}
-                  </div>
+        <p className="text-xs text-[#4B5E54] dark:text-[#AFC2B6]">
+          Вход работает через Firebase Anonymous Auth без почтовых аккаунтов, а доступ к правкам
+          проверяется по криптографическому хэшу пароля на стороне правил Firestore.
+        </p>
+
+        <form onSubmit={handleChangePassword} className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Новый надёжный пароль</label>
+            <input
+              type="text"
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+              placeholder="Минимум 10 символов (буквы, цифры, символы)"
+              className={`${inputClass} font-mono`}
+            />
+            {newPw && (
+              <div className="mt-1.5 space-y-1">
+                <div className="h-1.5 rounded-full bg-[#E5EEF2] dark:bg-[#1F3127] overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${pwStrength.color}`}
+                    style={{ width: `${pwStrength.pct}%` }}
+                  />
                 </div>
-              )}
-            </div>
-            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+                <div className="text-[11px] text-[#4B5E54] dark:text-[#9DB2A5]">
+                  Сложность: {pwStrength.label}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewPw(generateStrongPassword(20));
+                  setPwCopied(false);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#E9F6FE] dark:bg-[#172820] cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Сгенерировать</span>
+              </button>
+              {newPw && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setNewPw(generateStrongPassword(20));
-                    setPwCopied(false);
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(newPw);
+                    setPwCopied(true);
+                    setTimeout(() => setPwCopied(false), 1800);
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#E9F6FE] dark:bg-[#172820] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#EEF7E3] dark:bg-[#1D3122] cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Сгенерировать</span>
+                  {pwCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{pwCopied ? 'Скопировано' : 'Скопировать'}</span>
                 </button>
-                {newPw && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(newPw);
-                      setPwCopied(true);
-                      setTimeout(() => setPwCopied(false), 1800);
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#EEF7E3] dark:bg-[#1D3122] cursor-pointer"
-                  >
-                    {pwCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{pwCopied ? 'Скопировано' : 'Скопировать'}</span>
-                  </button>
-                )}
-              </div>
-              <button
-                type="submit"
-                disabled={saving || busyLocal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#477A18] dark:bg-[#55911E] text-white text-xs font-semibold py-2 px-4 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Обновить пароль</span>
-              </button>
+              )}
             </div>
-          </form>
-        )}
-
-        {/* Revoke other sessions */}
-        <div className="pt-2 border-t border-[#E5EEF2] dark:border-[#21352A] flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs text-[#4B5E54] dark:text-[#AFC2B6]">
-            Если вы заходили с другого телефона или компьютера — можно сбросить все чужие сеансы.
+            <button
+              type="submit"
+              disabled={saving || busyLocal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#477A18] dark:bg-[#55911E] text-white text-xs font-semibold py-2 px-4 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Сохранить новый пароль</span>
+            </button>
           </div>
-          {confirmRevoke ? (
-            <button
-              type="button"
-              disabled={busyLocal}
-              onClick={() => void handleRevokeAll()}
-              className="px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-semibold cursor-pointer"
-            >
-              Подтвердить сброс сеансов
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmRevoke(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DCE7EC] dark:border-[#294034] bg-white dark:bg-[#16251E] text-xs font-semibold cursor-pointer"
-            >
-              <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-              <span>Выйти на других устройствах</span>
-            </button>
-          )}
-        </div>
+        </form>
       </div>
 
       {/* Reset to Defaults */}

@@ -34,13 +34,19 @@ import type {
   CourseStatus,
   FaqItem,
   IllustrationType,
-  ModeratorDashboardData,
   ReviewItem,
   ScheduleSlot,
   SiteSettings,
   TeacherItem,
 } from '../types/cms';
 import { AUDIENCE_TABS } from '../data/defaultCmsData';
+import {
+  createManualSnapshot,
+  deleteSnapshotById,
+  importBackupJsonToFirestore,
+  loadModeratorDashboard,
+  restoreSnapshotById,
+} from '../lib/cmsFirebase';
 import { ModeratorOverviewTab, type StudioTab } from './moderator/ModeratorOverviewTab';
 import { ModeratorBannerAndSectionsTab } from './moderator/ModeratorBannerAndSectionsTab';
 import { ModeratorBackupsTab } from './moderator/ModeratorBackupsTab';
@@ -54,9 +60,6 @@ interface ModeratorPanelModalProps {
   onSaveCms: (nextCms: CmsContent) => Promise<void>;
   onResetCms: () => Promise<void>;
   onCmsReplaced: (nextCms: CmsContent) => void;
-  token: string;
-  usingEnvPassword: boolean;
-  onTokenRotated: (freshToken: string) => void;
   onLogout: () => void;
   initialTab?: PanelTab;
   initialEditCourseId?: string | null;
@@ -130,9 +133,6 @@ export const ModeratorPanelModal: React.FC<ModeratorPanelModalProps> = ({
   onSaveCms,
   onResetCms,
   onCmsReplaced,
-  token,
-  usingEnvPassword,
-  onTokenRotated,
   onLogout,
   initialTab = 'overview',
   initialEditCourseId = null,
@@ -191,20 +191,14 @@ export const ModeratorPanelModal: React.FC<ModeratorPanelModalProps> = ({
 
   const fetchDashboard = useCallback(async () => {
     try {
-      const res = await fetch('/api/moderator/dashboard', {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as ModeratorDashboardData;
-      const list = Array.isArray(data.snapshots) ? data.snapshots : [];
-      setSnapshotsCount(typeof data.snapshotsCount === 'number' ? data.snapshotsCount : list.length);
-      setSnapshots(list);
-      setAuditLog(Array.isArray(data.auditLog) ? data.auditLog : []);
+      const data = await loadModeratorDashboard();
+      setSnapshotsCount(data.snapshotsCount);
+      setSnapshots(data.snapshots);
+      setAuditLog(data.auditLog);
     } catch {
       // ignore transient dashboard errors
     }
-  }, [token]);
+  }, []);
 
   const openCourseForm = useCallback((course: CourseItem, isNew: boolean) => {
     setIsNewCourse(isNew);
@@ -645,31 +639,16 @@ export const ModeratorPanelModal: React.FC<ModeratorPanelModalProps> = ({
   const handleCreateSnapshot = async (label: string) => {
     setSaving(true);
     try {
-      const res = await fetch('/api/moderator/snapshots', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ label }),
-      });
-      const data = (await res.json()) as {
-        snapshots?: CmsSnapshotMeta[];
-        auditLog?: AuditLogEntry[];
-        error?: string;
-      };
-      if (!res.ok) {
-        setNotice({ type: 'err', text: data.error || 'Не удалось создать снимок.' });
-        return;
-      }
-      if (data.snapshots) {
-        setSnapshots(data.snapshots);
-        setSnapshotsCount(data.snapshots.length);
-      }
-      if (data.auditLog) setAuditLog(data.auditLog);
+      const dashboard = await createManualSnapshot(label, cms);
+      setSnapshots(dashboard.snapshots);
+      setSnapshotsCount(dashboard.snapshotsCount);
+      setAuditLog(dashboard.auditLog);
       setNotice({ type: 'ok', text: `Снимок «${label}» сохранён!` });
-    } catch {
-      setNotice({ type: 'err', text: 'Ошибка сети при создании снимка.' });
+    } catch (err) {
+      setNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Не удалось создать снимок.',
+      });
     } finally {
       setSaving(false);
     }
@@ -678,29 +657,17 @@ export const ModeratorPanelModal: React.FC<ModeratorPanelModalProps> = ({
   const handleRestoreSnapshot = async (id: string) => {
     setSaving(true);
     try {
-      const res = await fetch(`/api/moderator/snapshots/${encodeURIComponent(id)}/restore`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = (await res.json()) as {
-        content?: CmsContent;
-        snapshots?: CmsSnapshotMeta[];
-        auditLog?: AuditLogEntry[];
-        error?: string;
-      };
-      if (!res.ok || !data.content) {
-        setNotice({ type: 'err', text: data.error || 'Не удалось откатить версию.' });
-        return;
-      }
-      onCmsReplaced(data.content);
-      if (data.snapshots) {
-        setSnapshots(data.snapshots);
-        setSnapshotsCount(data.snapshots.length);
-      }
-      if (data.auditLog) setAuditLog(data.auditLog);
+      const { content, dashboard } = await restoreSnapshotById(id, cms);
+      onCmsReplaced(content);
+      setSnapshots(dashboard.snapshots);
+      setSnapshotsCount(dashboard.snapshotsCount);
+      setAuditLog(dashboard.auditLog);
       setNotice({ type: 'ok', text: 'Версия сайта восстановлена из снимка!' });
-    } catch {
-      setNotice({ type: 'err', text: 'Ошибка сети при восстановлении.' });
+    } catch (err) {
+      setNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Не удалось откатить версию.',
+      });
     } finally {
       setSaving(false);
     }
@@ -708,51 +675,32 @@ export const ModeratorPanelModal: React.FC<ModeratorPanelModalProps> = ({
 
   const handleDeleteSnapshot = async (id: string) => {
     try {
-      const res = await fetch(`/api/moderator/snapshots/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+      const dashboard = await deleteSnapshotById(id);
+      setSnapshots(dashboard.snapshots);
+      setSnapshotsCount(dashboard.snapshotsCount);
+      setAuditLog(dashboard.auditLog);
+    } catch (err) {
+      setNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Не удалось удалить снимок.',
       });
-      const data = (await res.json()) as { snapshots?: CmsSnapshotMeta[]; error?: string };
-      if (!res.ok) {
-        setNotice({ type: 'err', text: data.error || 'Не удалось удалить снимок.' });
-        return;
-      }
-      if (data.snapshots) {
-        setSnapshots(data.snapshots);
-        setSnapshotsCount(data.snapshots.length);
-      }
-    } catch {
-      setNotice({ type: 'err', text: 'Ошибка сети при удалении снимка.' });
     }
   };
 
   const handleImportJson = async (parsed: unknown) => {
     setSaving(true);
     try {
-      const res = await fetch('/api/moderator/import', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(parsed),
-      });
-      const data = (await res.json()) as {
-        content?: CmsContent;
-        snapshots?: CmsSnapshotMeta[];
-        auditLog?: AuditLogEntry[];
-        error?: string;
-      };
-      if (!res.ok || !data.content) {
-        setNotice({ type: 'err', text: data.error || 'Ошибка импорта файла.' });
-        return;
-      }
-      onCmsReplaced(data.content);
-      if (data.snapshots) setSnapshots(data.snapshots);
-      if (data.auditLog) setAuditLog(data.auditLog);
+      const { content, dashboard } = await importBackupJsonToFirestore(parsed, cms);
+      onCmsReplaced(content);
+      setSnapshots(dashboard.snapshots);
+      setSnapshotsCount(dashboard.snapshotsCount);
+      setAuditLog(dashboard.auditLog);
       setNotice({ type: 'ok', text: 'Резервная копия успешно импортирована и применена!' });
-    } catch {
-      setNotice({ type: 'err', text: 'Ошибка сети при импорте.' });
+    } catch (err) {
+      setNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Ошибка импорта файла.',
+      });
     } finally {
       setSaving(false);
     }
@@ -2957,8 +2905,6 @@ export const ModeratorPanelModal: React.FC<ModeratorPanelModalProps> = ({
               {activeTab === 'backups' && (
                 <ModeratorBackupsTab
                   cms={cms}
-                  token={token}
-                  usingEnvPassword={usingEnvPassword}
                   snapshots={snapshots}
                   auditLog={auditLog}
                   saving={saving}
@@ -2967,7 +2913,6 @@ export const ModeratorPanelModal: React.FC<ModeratorPanelModalProps> = ({
                   onDeleteSnapshot={handleDeleteSnapshot}
                   onImportJson={handleImportJson}
                   onResetCms={handleResetConfirm}
-                  onTokenRotated={onTokenRotated}
                   onNotice={(type, text) => setNotice({ type, text })}
                 />
               )}

@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Published Atfal School catalog, schedule, teachers, FAQ, reviews, announcement banner, visibility toggles, and site settings.",
+      "type": "object",
+      "properties": {
+        "courses": {
+          "type": "array",
+          "description": "List of up to 80 courses shown in the catalog."
+        },
+        "scheduleDays": {
+          "type": "array",
+          "description": "Weekly schedule days (up to 12 days) containing time slots."
+        },
+        "teachers": {
+          "type": "array",
+          "description": "List of up to 40 teachers."
+        },
+        "faqItems": {
+          "type": "array",
+          "description": "List of up to 30 FAQ items."
+        },
+        "reviews": {
+          "type": "array",
+          "description": "List of up to 30 parent and student reviews."
+        },
+        "announcement": {
+          "type": "object",
+          "description": "Top announcement banner configuration."
+        },
+        "visibility": {
+          "type": "object",
+          "description": "Section visibility switches and maintenance banner state."
+        },
+        "siteSettings": {
+          "type": "object",
+          "description": "Hero texts, section headings, statistics, and Telegram links."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest moderator publication."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Anonymous UID of the moderator session that published this update."
+        }
+      },
+      "required": [
+        "courses",
+        "scheduleDays",
+        "teachers",
+        "faqItems",
+        "reviews",
+        "announcement",
+        "visibility",
+        "siteSettings",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "CmsSnapshot": {
+      "title": "CmsSnapshot",
+      "description": "Moderator-only backup snapshot of the full CMS configuration.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Human-readable snapshot label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the snapshot was created."
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the moderator session that created the snapshot."
+        },
+        "coursesCount": {
+          "type": "number",
+          "description": "Number of courses captured in the snapshot."
+        },
+        "slotsCount": {
+          "type": "number",
+          "description": "Number of schedule slots captured in the snapshot."
+        },
+        "content": {
+          "type": "object",
+          "description": "Sanitized CmsContent payload."
+        }
+      },
+      "required": [
+        "label",
+        "createdAt",
+        "createdBy",
+        "coursesCount",
+        "slotsCount",
+        "content"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Append-only moderator action audit entry.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the moderator action."
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Short action identifier."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Human-readable description of the moderator change."
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the moderator session that performed the action."
+        }
+      },
+      "required": [
+        "at",
+        "action",
+        "summary",
+        "actorUid"
+      ]
+    },
+    "ModeratorSession": {
+      "title": "ModeratorSession",
+      "description": "Active moderator session created via Anonymous Auth after verifying password digest in Firestore Rules.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "Whether this session is active."
+        },
+        "digest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]+$",
+          "description": "Client SHA-256 hex digest verified by Firestore Rules against doubleHash."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when session started."
+        }
+      },
+      "required": [
+        "active",
+        "digest",
+        "createdAt"
+      ]
+    },
+    "ModeratorConfig": {
+      "title": "ModeratorConfig",
+      "description": "Write-only moderator password hash rotation record (/moderatorConfig/lock). Never readable by clients.",
+      "type": "object",
+      "properties": {
+        "doubleHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9A-F]{64}$",
+          "description": "Uppercase SHA-256 hex of client digest used by Firestore Rules."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the moderator password was rotated."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the moderator session that rotated the password."
+        }
+      },
+      "required": [
+        "doubleHash",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "ConnectionProbe": {
+      "title": "ConnectionProbe",
+      "description": "Read-only connection check document at /test/connection.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Probe marker."
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/siteConfig/{docId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Singleton public CMS configuration at /siteConfig/main. Readable by visitors via get; writable only by verified moderator session."
+    },
+    "/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/CmsSnapshot" },
+      "description": "Moderator-only CMS snapshots for rollback and history."
+    },
+    "/auditLog/{entryId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Moderator-only append-only audit trail."
+    },
+    "/moderatorSessions/{sessionUid}": {
+      "schema": { "$ref": "#/entities/ModeratorSession" },
+      "description": "Active password-verified Anonymous Auth moderator sessions."
+    },
+    "/moderatorConfig/{configId}": {
+      "schema": { "$ref": "#/entities/ModeratorConfig" },
+      "description": "Write-only moderator password rotation record at /moderatorConfig/lock."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionProbe" },
+      "description": "Startup Firestore connection check document (/test/connection)."
+    }
+  }
+}

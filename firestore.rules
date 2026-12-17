@@ -1,0 +1,334 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Password-verified Anonymous Moderator RBAC
+    function hasCustomLock() {
+      return exists(/databases/$(database)/documents/moderatorConfig/lock);
+    }
+
+    function expectedDoubleHash() {
+      return hasCustomLock()
+        ? get(/databases/$(database)/documents/moderatorConfig/lock).data.doubleHash
+        : '041D7BA8699FC9565F9C4ADF098259163C9A4E196267E57C3CCB3C731D2F5B64';
+    }
+
+    function isValidPasswordProof(digest) {
+      return digest is string
+        && digest.size() == 64
+        && digest.matches('^[0-9a-f]{64}$')
+        && hashing.sha256(digest).toHexString() == expectedDoubleHash();
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/moderatorSessions/$(request.auth.uid))
+        && get(/databases/$(database)/documents/moderatorSessions/$(request.auth.uid)).data.active == true;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidCmsPayload(data) {
+      return data is map
+        && data.keys().hasAll([
+          'courses',
+          'scheduleDays',
+          'teachers',
+          'faqItems',
+          'reviews',
+          'announcement',
+          'visibility',
+          'siteSettings'
+        ])
+        && data.courses is list && data.courses.size() <= 80
+        && (data.courses.size() == 0 || data.courses[0] is map)
+        && data.scheduleDays is list && data.scheduleDays.size() <= 12
+        && (data.scheduleDays.size() == 0 || data.scheduleDays[0] is map)
+        && data.teachers is list && data.teachers.size() <= 40
+        && (data.teachers.size() == 0 || data.teachers[0] is map)
+        && data.faqItems is list && data.faqItems.size() <= 30
+        && (data.faqItems.size() == 0 || data.faqItems[0] is map)
+        && data.reviews is list && data.reviews.size() <= 30
+        && (data.reviews.size() == 0 || data.reviews[0] is map)
+        && data.announcement is map
+        && data.announcement.keys().hasAll(['enabled', 'text', 'ctaLabel', 'ctaUrl', 'tone'])
+        && data.announcement.keys().hasOnly(['enabled', 'text', 'ctaLabel', 'ctaUrl', 'tone'])
+        && data.announcement.enabled is bool
+        && data.announcement.text is string && data.announcement.text.size() <= 280
+        && data.announcement.ctaLabel is string && data.announcement.ctaLabel.size() <= 60
+        && data.announcement.ctaUrl is string && data.announcement.ctaUrl.size() <= 300
+        && data.announcement.tone is string && data.announcement.tone.size() <= 16
+        && data.visibility is map
+        && data.visibility.keys().hasAll([
+          'showStats',
+          'showSchedule',
+          'showTeachers',
+          'showReviews',
+          'showFaq',
+          'showCta',
+          'maintenanceMode',
+          'maintenanceMessage'
+        ])
+        && data.visibility.keys().hasOnly([
+          'showStats',
+          'showSchedule',
+          'showTeachers',
+          'showReviews',
+          'showFaq',
+          'showCta',
+          'maintenanceMode',
+          'maintenanceMessage'
+        ])
+        && data.visibility.showStats is bool
+        && data.visibility.showSchedule is bool
+        && data.visibility.showTeachers is bool
+        && data.visibility.showReviews is bool
+        && data.visibility.showFaq is bool
+        && data.visibility.showCta is bool
+        && data.visibility.maintenanceMode is bool
+        && data.visibility.maintenanceMessage is string && data.visibility.maintenanceMessage.size() <= 320
+        && data.siteSettings is map
+        && data.siteSettings.keys().hasAll([
+          'heroEyebrow',
+          'heroTitlePrefix',
+          'heroTitleHighlight',
+          'heroSubtitle',
+          'moderatorTelegramUrl',
+          'channelTelegramUrl'
+        ])
+        && data.siteSettings.keys().hasOnly([
+          'heroEyebrow',
+          'heroTitlePrefix',
+          'heroTitleHighlight',
+          'heroSubtitle',
+          'statGroupSize',
+          'statGroupSizeLabel',
+          'statMinPrice',
+          'statMinPriceLabel',
+          'statAges',
+          'statAgesLabel',
+          'moderatorTelegramUrl',
+          'moderatorHandle',
+          'channelTelegramUrl',
+          'channelHandle',
+          'catalogEyebrow',
+          'catalogTitle',
+          'scheduleTitle',
+          'teachersTitle',
+          'reviewsTitle',
+          'faqTitle',
+          'ctaTitle',
+          'ctaSubtitle',
+          'footerNote'
+        ])
+        && data.siteSettings.heroEyebrow is string && data.siteSettings.heroEyebrow.size() <= 160
+        && data.siteSettings.heroTitlePrefix is string && data.siteSettings.heroTitlePrefix.size() <= 180
+        && data.siteSettings.heroTitleHighlight is string && data.siteSettings.heroTitleHighlight.size() <= 100
+        && data.siteSettings.heroSubtitle is string && data.siteSettings.heroSubtitle.size() <= 450
+        && data.siteSettings.moderatorTelegramUrl is string && data.siteSettings.moderatorTelegramUrl.size() <= 300
+        && data.siteSettings.channelTelegramUrl is string && data.siteSettings.channelTelegramUrl.size() <= 300;
+    }
+
+    function isValidSiteConfig(data) {
+      return isValidCmsPayload(data)
+        && data.keys().hasAll([
+          'courses',
+          'scheduleDays',
+          'teachers',
+          'faqItems',
+          'reviews',
+          'announcement',
+          'visibility',
+          'siteSettings',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'courses',
+          'scheduleDays',
+          'teachers',
+          'faqItems',
+          'reviews',
+          'announcement',
+          'visibility',
+          'siteSettings',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.updatedAt is timestamp
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy.size() <= 128;
+    }
+
+    function isValidSnapshot(data) {
+      return data is map
+        && data.keys().hasAll(['label', 'createdAt', 'createdBy', 'coursesCount', 'slotsCount', 'content'])
+        && data.keys().hasOnly(['label', 'createdAt', 'createdBy', 'coursesCount', 'slotsCount', 'content'])
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 100
+        && data.createdAt is timestamp
+        && data.createdBy is string && data.createdBy == request.auth.uid && data.createdBy.size() <= 128
+        && data.coursesCount is number && data.coursesCount >= 0 && data.coursesCount <= 80
+        && data.slotsCount is number && data.slotsCount >= 0 && data.slotsCount <= 600
+        && isValidCmsPayload(data.content);
+    }
+
+    function isValidAuditEntry(data) {
+      return data is map
+        && data.keys().hasAll(['at', 'action', 'summary', 'actorUid'])
+        && data.keys().hasOnly(['at', 'action', 'summary', 'actorUid'])
+        && data.at is timestamp
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 200
+        && data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128;
+    }
+
+    function isValidModeratorSession(data) {
+      return data is map
+        && data.keys().hasAll(['active', 'digest', 'createdAt'])
+        && data.keys().hasOnly(['active', 'digest', 'createdAt'])
+        && data.active is bool
+        && data.active == true
+        && data.digest is string
+        && data.digest.size() == 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidModeratorConfig(data) {
+      return data is map
+        && data.keys().hasAll(['doubleHash', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['doubleHash', 'updatedAt', 'updatedBy'])
+        && data.doubleHash is string
+        && data.doubleHash.size() == 64
+        && data.doubleHash.matches('^[0-9A-F]{64}$')
+        && data.updatedAt is timestamp
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy.size() <= 128;
+    }
+
+    // --- Collection Rules ---
+
+    // Startup connection check document (/test/connection)
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+
+    // Publicly readable singleton CMS state (/siteConfig/main), writable ONLY by moderator
+    match /siteConfig/{docId} {
+      allow get: if isValidId(docId) && docId == 'main';
+      allow list: if false;
+      allow create: if isSignedIn()
+        && docId == 'main'
+        && isValidId(docId)
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && docId == 'main'
+        && isValidId(docId)
+        && isValidSiteConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'courses',
+          'scheduleDays',
+          'teachers',
+          'faqItems',
+          'reviews',
+          'announcement',
+          'visibility',
+          'siteSettings',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // Moderator-only backup snapshots
+    match /snapshots/{snapshotId} {
+      allow get: if isSignedIn() && isValidId(snapshotId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(snapshotId)
+        && isValidSnapshot(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(snapshotId) && isAdmin();
+    }
+
+    // Moderator-only append-only audit log
+    match /auditLog/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(entryId)
+        && isValidAuditEntry(incoming())
+        && incoming().at == request.time
+        && isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Active Anonymous Auth moderator sessions verified by password digest
+    match /moderatorSessions/{sessionUid} {
+      allow get: if isSignedIn() && isValidId(sessionUid) && request.auth.uid == sessionUid;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(sessionUid)
+        && request.auth.uid == sessionUid
+        && isValidModeratorSession(incoming())
+        && incoming().createdAt == request.time
+        && isValidPasswordProof(incoming().digest);
+      allow update: if isSignedIn()
+        && isValidId(sessionUid)
+        && request.auth.uid == sessionUid
+        && isValidModeratorSession(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'digest', 'createdAt'])
+        && incoming().createdAt == request.time
+        && isValidPasswordProof(incoming().digest);
+      allow delete: if isSignedIn() && isValidId(sessionUid) && request.auth.uid == sessionUid;
+    }
+
+    // Write-only password hash rotation record (/moderatorConfig/lock)
+    match /moderatorConfig/{configId} {
+      allow read: if false;
+      allow create: if isSignedIn()
+        && isValidId(configId)
+        && configId == 'lock'
+        && isValidModeratorConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(configId)
+        && configId == 'lock'
+        && isValidModeratorConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['doubleHash', 'updatedAt', 'updatedBy'])
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if false;
+    }
+  }
+}

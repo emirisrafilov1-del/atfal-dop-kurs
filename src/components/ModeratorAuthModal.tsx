@@ -1,50 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Copy, Eye, EyeOff, KeyRound, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { Eye, EyeOff, Lock, ShieldCheck, X } from 'lucide-react';
+import { signInModeratorWithPassword } from '../lib/firebase';
 
 interface ModeratorAuthModalProps {
   open: boolean;
   onClose: () => void;
-  configured: boolean;
-  onAuthenticated: (token: string, usingEnvPassword: boolean) => void;
-}
-
-export function generateStrongPassword(length = 20): string {
-  const lower = 'abcdefghijkmnopqrstuvwxyz';
-  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const digits = '23456789';
-  const symbols = '!@#$%^&*-_=+?';
-  const all = lower + upper + digits + symbols;
-
-  const pick = (pool: string) => {
-    const arr = new Uint32Array(1);
-    window.crypto.getRandomValues(arr);
-    return pool[arr[0] % pool.length];
-  };
-
-  const chars: string[] = [pick(lower), pick(upper), pick(digits), pick(symbols)];
-  while (chars.length < length) {
-    chars.push(pick(all));
-  }
-
-  for (let i = chars.length - 1; i > 0; i--) {
-    const arr = new Uint32Array(1);
-    window.crypto.getRandomValues(arr);
-    const j = arr[0] % (i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
-  }
-  return chars.join('');
+  onAuthenticated: (user: User) => void;
 }
 
 export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
   open,
   onClose,
-  configured,
   onAuthenticated,
 }) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,65 +24,32 @@ export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
     if (!open) return;
     setError(null);
     setPassword('');
-    setShowPassword(!configured);
-    setCopied(false);
+    setShowPassword(false);
+    setLoading(false);
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, configured, onClose]);
-
-  const handleGenerate = () => {
-    const next = generateStrongPassword(20);
-    setPassword(next);
-    setShowPassword(true);
-    setError(null);
-    setCopied(false);
-  };
-
-  const handleCopy = async () => {
-    if (!password) return;
-    try {
-      await navigator.clipboard.writeText(password);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
+  }, [open, onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password.trim()) {
-      setError('Введите пароль.');
+      setError('Введите пароль модератора.');
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const endpoint = configured ? '/api/moderator/login' : '/api/moderator/setup';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      const data = (await res.json()) as {
-        token?: string;
-        usingEnvPassword?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.token) {
-        setError(data.error || 'Не удалось войти.');
-        return;
-      }
-      onAuthenticated(data.token, Boolean(data.usingEnvPassword));
+      const user = await signInModeratorWithPassword(password);
+      onAuthenticated(user);
       setPassword('');
       onClose();
-    } catch {
-      setError('Ошибка соединения с сервером.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось войти.');
     } finally {
       setLoading(false);
     }
@@ -141,19 +80,17 @@ export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
             <div className="flex items-center justify-between gap-3 px-5 py-4 bg-[#F1F9FE] dark:bg-[#182820] border-b border-[#DCE7EC] dark:border-[#263B30]">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#477A18] dark:bg-[#55911E] text-white">
-                  {configured ? <Lock className="w-4 h-4" /> : <KeyRound className="w-4 h-4" />}
+                  <Lock className="w-4 h-4" />
                 </span>
                 <div>
                   <h2
                     id="mod-auth-title"
                     className="font-display font-extrabold text-base sm:text-lg text-[#1B2A22] dark:text-[#F1F7F3]"
                   >
-                    {configured ? 'Аккаунт модератора' : 'Установка пароля модератора'}
+                    Аккаунт модератора
                   </h2>
                   <p className="text-[11px] text-[#4B5E54] dark:text-[#9DB2A5]">
-                    {configured
-                      ? 'Вход по паролю только для модератора'
-                      : 'Первичная защита панели управления'}
+                    Вход по паролю (без привязки к почте)
                   </p>
                 </div>
               </div>
@@ -169,9 +106,8 @@ export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
               <p className="text-xs sm:text-sm leading-relaxed text-[#3E5047] dark:text-[#C0D1C6]">
-                {configured
-                  ? 'Введите пароль модератора, чтобы добавлять новые курсы, изменять расписание, список устаз и тексты на сайте.'
-                  : 'На сайте предусмотрен только один аккаунт — для модератора. Задайте или сгенерируйте тяжёлый пароль и обязательно сохраните его.'}
+                Введите пароль модератора, чтобы управлять курсами, расписанием, списком устаз и
+                текстами сайта. Посторонние посетители не могут получить доступ к панели.
               </p>
 
               <div className="space-y-2">
@@ -179,7 +115,7 @@ export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
                   htmlFor="moderator-password-input"
                   className="block text-xs font-semibold text-[#1B2A22] dark:text-[#E2EFE6]"
                 >
-                  {configured ? 'Пароль модератора' : 'Тяжёлый пароль (минимум 10 символов)'}
+                  Пароль модератора
                 </label>
 
                 <div className="relative">
@@ -191,8 +127,8 @@ export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
                       setPassword(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder={configured ? 'Введите пароль…' : 'Введите или сгенерируйте пароль…'}
-                    autoComplete={configured ? 'current-password' : 'new-password'}
+                    placeholder="Введите пароль…"
+                    autoComplete="current-password"
                     autoFocus
                     className="w-full rounded-xl bg-[#FAFDFC] dark:bg-[#101B15] border border-[#DCE7EC] dark:border-[#263B30] pl-3.5 pr-10 py-2.5 text-sm text-[#1B2A22] dark:text-[#F1F7F3] font-mono focus:outline-none focus:border-[#477A18] dark:focus:border-[#7EB83C]"
                   />
@@ -205,30 +141,6 @@ export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-
-                {!configured && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleGenerate}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#E9F6FE] dark:bg-[#172820] text-[#1B2A22] dark:text-[#D9ECE0] hover:bg-[#D4EEFC] dark:hover:bg-[#20362B] transition-colors cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-[#477A18] dark:text-[#8FD14F]" />
-                      <span>Сгенерировать тяжёлый пароль</span>
-                    </button>
-
-                    {password && (
-                      <button
-                        type="button"
-                        onClick={handleCopy}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#EEF7E3] dark:bg-[#1D3122] text-[#3A6612] dark:text-[#96D954] hover:bg-[#DFF1C9] transition-colors cursor-pointer"
-                      >
-                        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copied ? 'Скопировано' : 'Скопировать'}</span>
-                      </button>
-                    )}
-                  </div>
-                )}
               </div>
 
               {error && (
@@ -254,13 +166,7 @@ export const ModeratorAuthModal: React.FC<ModeratorAuthModalProps> = ({
                   className="inline-flex items-center gap-2 rounded-xl bg-[#477A18] hover:bg-[#3A6612] dark:bg-[#55911E] dark:hover:bg-[#66AA28] disabled:opacity-60 text-white font-semibold text-xs sm:text-sm py-2.5 px-5 transition-colors cursor-pointer"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  <span>
-                    {loading
-                      ? 'Проверка…'
-                      : configured
-                        ? 'Войти модератором'
-                        : 'Установить пароль и войти'}
-                  </span>
+                  <span>{loading ? 'Проверка…' : 'Войти модератором'}</span>
                 </button>
               </div>
             </form>
